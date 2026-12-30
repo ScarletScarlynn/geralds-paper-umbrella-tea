@@ -1,4 +1,4 @@
-import { createGerald, stepUmbrella } from './umbrella.js';
+import { createGerald, stepUmbrella, SILLIEST_MISHAP } from './umbrella.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -201,7 +201,7 @@ function drawGerald() {
 }
 
 function showLedger() {
-  ledgerTextEl.textContent = `Gerald has arrived, upright at last. The umbrella sipped its own tea ${gerald.incidents} ${gerald.incidents === 1 ? 'time' : 'times'} in the course of this undignified attempt. A soggy crime ledger, read aloud with the deepest regret and the butler's most withering tone.`;
+  ledgerTextEl.textContent = `Gerald has arrived, upright at last. The ${SILLIEST_MISHAP} occurred ${gerald.incidents} ${gerald.incidents === 1 ? 'time' : 'times'} in the course of this undignified attempt. A soggy crime ledger, read aloud with the deepest regret and the butler's most withering tone.`;
   ledgerEl.classList.remove('hidden');
   ledgerShown = true;
 }
