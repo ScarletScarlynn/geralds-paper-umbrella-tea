@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DRIP_SECONDS,
+  FINISH_HOLD_SECONDS,
+  FINISH_X_THRESHOLD,
   UMBRELLA_STATES,
   createGerald,
   flipUmbrella,
@@ -10,6 +12,7 @@ import {
   snagUmbrella,
   stepUmbrella,
   updateDrip,
+  updateFinishState,
   updateMovement,
 } from '../src/umbrella.js';
 
@@ -20,6 +23,8 @@ test('starts upright, centered, dry, with no incidents', () => {
   assert.equal(g.umbrella, UMBRELLA_STATES.UP);
   assert.equal(g.drip, 0);
   assert.equal(g.incidents, 0);
+  assert.equal(g.finishTimer, 0);
+  assert.equal(g.won, false);
 });
 
 test('holding right moves Gerald right', () => {
@@ -104,6 +109,7 @@ test('stepUmbrella moves Gerald and reports a sip', () => {
   assert.ok(g.x > 0.5);
   assert.equal(g.incidents, 1);
   assert.equal(result.sipped, true);
+  assert.equal(result.finished, false);
 });
 
 test('pointer input pulls Gerald to a target and settles', () => {
@@ -113,4 +119,51 @@ test('pointer input pulls Gerald to a target and settles', () => {
   }
   assert.ok(Math.abs(g.x - 0.75) < 0.03);
   assert.ok(Math.abs(g.vx) < 0.01);
+});
+
+test('finish timer charges only at the far end with umbrella up', () => {
+  const g = createGerald();
+  g.x = FINISH_X_THRESHOLD;
+  updateFinishState(g, 1.0);
+  assert.ok(g.finishTimer > 0);
+  assert.equal(g.won, false);
+});
+
+test('finish timer resets when Gerald leaves the far end', () => {
+  const g = createGerald();
+  g.x = FINISH_X_THRESHOLD;
+  updateFinishState(g, 1.0);
+  assert.ok(g.finishTimer > 0);
+  g.x = FINISH_X_THRESHOLD - 0.1;
+  updateFinishState(g, 0.1);
+  assert.equal(g.finishTimer, 0);
+});
+
+test('finish timer resets when the umbrella flips inside out', () => {
+  const g = createGerald();
+  g.x = FINISH_X_THRESHOLD;
+  updateFinishState(g, 1.0);
+  assert.ok(g.finishTimer > 0);
+  flipUmbrella(g);
+  updateFinishState(g, 0.1);
+  assert.equal(g.finishTimer, 0);
+});
+
+test('finish condition sets won after holding upright long enough', () => {
+  const g = createGerald();
+  g.x = FINISH_X_THRESHOLD;
+  updateFinishState(g, FINISH_HOLD_SECONDS);
+  assert.equal(g.won, true);
+});
+
+test('once won, further movement does not change won or x', () => {
+  const g = createGerald();
+  g.x = FINISH_X_THRESHOLD;
+  updateFinishState(g, FINISH_HOLD_SECONDS);
+  assert.equal(g.won, true);
+  const oldX = g.x;
+  stepUmbrella(g, { left: true, right: false }, 0.5);
+  assert.equal(g.won, true);
+  assert.equal(g.x, oldX);
+  assert.equal(g.finishTimer, FINISH_HOLD_SECONDS);
 });
