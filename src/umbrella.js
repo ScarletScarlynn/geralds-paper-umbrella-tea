@@ -4,9 +4,19 @@ export const MOVE_SPEED = 0.35;
 export const ACCEL = 8;
 export const POINTER_GAIN = 12;
 export const POINTER_SETTLE = 0.02;
+export const FINISH_X_THRESHOLD = 0.98;
+export const FINISH_HOLD_SECONDS = 2.0;
 
 export function createGerald() {
-  return { x: 0.5, vx: 0, umbrella: UMBRELLA_STATES.UP, drip: 0, incidents: 0 };
+  return {
+    x: 0.5,
+    vx: 0,
+    umbrella: UMBRELLA_STATES.UP,
+    drip: 0,
+    incidents: 0,
+    finishTimer: 0,
+    won: false,
+  };
 }
 
 export function updateMovement(state, input, dt, bounds = { min: 0, max: 1 }) {
@@ -76,8 +86,26 @@ export function updateDrip(state, dt) {
   return sipped;
 }
 
+export function updateFinishState(state, dt, threshold = FINISH_X_THRESHOLD, holdSeconds = FINISH_HOLD_SECONDS) {
+  if (state.won) return state;
+  if (state.x >= threshold && state.umbrella === UMBRELLA_STATES.UP) {
+    state.finishTimer += dt;
+    if (state.finishTimer >= holdSeconds) {
+      state.won = true;
+      state.finishTimer = holdSeconds;
+    }
+  } else {
+    state.finishTimer = 0;
+  }
+  return state;
+}
+
 export function stepUmbrella(state, input, dt, bounds) {
+  if (state.won) {
+    return { sipped: false, finished: true };
+  }
   updateMovement(state, input, dt, bounds);
   const sipped = updateDrip(state, dt);
-  return { sipped };
+  updateFinishState(state, dt);
+  return { sipped, finished: state.won };
 }

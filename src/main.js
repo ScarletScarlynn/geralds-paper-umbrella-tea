@@ -2,6 +2,8 @@ import { createGerald, stepUmbrella } from './umbrella.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+const ledgerEl = document.getElementById('ledger');
+const ledgerTextEl = document.getElementById('ledger-text');
 
 let width = 0, height = 0;
 const gerald = createGerald();
@@ -11,6 +13,7 @@ let pointerX = 0, pointerActive = false;
 let audioCtx = null;
 let time = 0;
 const MARGIN = 40;
+let ledgerShown = false;
 
 function getGeraldPixelX() {
   return MARGIN + gerald.x * Math.max(1, width - MARGIN * 2);
@@ -123,10 +126,33 @@ function drawRain() {
   ctx.stroke();
 }
 
+function drawDawn() {
+  ctx.fillStyle = '#dc8e5d';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#e8b87a';
+  ctx.fillRect(0, height * 0.5, width, height * 0.5);
+  ctx.fillStyle = '#5d7c62';
+  ctx.fillRect(0, height * 0.75, width, height * 0.25);
+  ctx.fillStyle = '#8fb58d';
+  ctx.fillRect(0, height * 0.85, width, height * 0.15);
+  ctx.save();
+  ctx.shadowColor = '#ffd88a';
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = '#ffd88a';
+  for (const lx of [0.2, 0.5, 0.8]) {
+    ctx.beginPath();
+    ctx.arc(width * lx, height * 0.23, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawGerald() {
   const x = getGeraldPixelX();
   const y = getGeraldY();
-  const wobbleAngle = Math.sin(time * 6) * 0.08 + gerald.vx * 0.6;
+  const baseWobble = Math.sin(time * 6) * 0.08 + gerald.vx * 0.6;
+  const nod = gerald.won ? Math.sin(time * 4) * 0.2 : 0;
+  const wobbleAngle = baseWobble + nod;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(wobbleAngle);
@@ -174,6 +200,12 @@ function drawGerald() {
   ctx.restore();
 }
 
+function showLedger() {
+  ledgerTextEl.textContent = `Gerald has arrived, upright at last. The umbrella sipped its own tea ${gerald.incidents} ${gerald.incidents === 1 ? 'time' : 'times'} in the course of this undignified attempt. A soggy crime ledger, read aloud with the deepest regret and the butler's most withering tone.`;
+  ledgerEl.classList.remove('hidden');
+  ledgerShown = true;
+}
+
 function update(dt) {
   time += dt;
   const input = { left: keys.left, right: keys.right };
@@ -182,7 +214,10 @@ function update(dt) {
     input.right = false;
     input.pointerX = normalizePointerX(pointerX);
   }
-  stepUmbrella(gerald, input, dt);
+  const result = stepUmbrella(gerald, input, dt);
+  if (result.finished && !ledgerShown) {
+    showLedger();
+  }
 }
 
 let lastTime = performance.now();
@@ -190,7 +225,11 @@ function loop(timestamp) {
   const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
   lastTime = timestamp;
   update(dt);
-  drawRain();
+  if (gerald.won) {
+    drawDawn();
+  } else {
+    drawRain();
+  }
   drawGerald();
   requestAnimationFrame(loop);
 }
