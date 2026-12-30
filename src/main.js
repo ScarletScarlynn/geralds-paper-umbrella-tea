@@ -1,4 +1,4 @@
-import { createGerald, stepUmbrella, TEACUP_POSITION, FLOOD_SECONDS } from './umbrella.js';
+import { createGerald, stepUmbrella, TEACUP_POSITION, FLOOD_SECONDS, RAILING_POSITION, UMBRELLA_STATES, flipUmbrella, popUmbrellaOpen, recoverUmbrella } from './umbrella.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -9,6 +9,7 @@ const GERALD_WIDTH = 50;
 const keys = { left: false, right: false };
 let pointerX = 0, pointerActive = false;
 let floodTimer = 0;
+let lastIncidentCount = 0;
 let audioCtx = null;
 let time = 0;
 const MARGIN = 40;
@@ -65,6 +66,11 @@ window.addEventListener('keydown', (e) => {
   if (k === 'a' || k === 'arrowleft') keys.left = true;
   if (k === 'd' || k === 'arrowright') keys.right = true;
   if (k === 'h') playHonk();
+  if (k === 'f') {
+    if (gerald.umbrella === UMBRELLA_STATES.UP) flipUmbrella(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT) popUmbrellaOpen(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) recoverUmbrella(gerald);
+  }
   if (k === ' ' || k === 'w' || k === 'arrowup') { e.preventDefault(); playHonk(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -81,7 +87,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const y = e.clientY - rect.top;
   pointerX = x;
   pointerActive = true;
-  if (isPointerOnGerald(x, y)) playHonk();
+  if (isPointerOnGerald(x, y)) {
+    playHonk();
+    if (gerald.umbrella === UMBRELLA_STATES.UP) flipUmbrella(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT) popUmbrellaOpen(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) recoverUmbrella(gerald);
+  }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!pointerActive) return;
@@ -127,7 +138,7 @@ function drawRain() {
 function drawFloodPuddle() {
   if (floodTimer <= 0) return;
   const progress = 1 - floodTimer / FLOOD_SECONDS;
-  const alpha = 0.5 * (1 - progress * 0.5);
+  const alpha = 0.3 + 0.5 * progress;
   const x = MARGIN + TEACUP_POSITION * Math.max(1, width - MARGIN * 2);
   const y = getGeraldY() + 30;
   const maxRadius = 70;
@@ -136,6 +147,46 @@ function drawFloodPuddle() {
   ctx.beginPath();
   ctx.ellipse(x, y, radius, radius * 0.3, 0, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function drawSoggyTrail() {
+  if (gerald.umbrella === UMBRELLA_STATES.UP) return;
+  const x = getGeraldPixelX();
+  const y = getGeraldY() + 22;
+  const direction = gerald.vx >= 0 ? -1 : 1;
+  for (let i = 1; i <= 4; i++) {
+    const offset = i * 8 * direction;
+    ctx.fillStyle = `rgba(140, 170, 190, ${0.4 - i * 0.08})`;
+    ctx.beginPath();
+    ctx.ellipse(x + offset, y + i * 4, 4, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawRailing() {
+  const x = MARGIN + RAILING_POSITION * Math.max(1, width - MARGIN * 2);
+  const y = getGeraldY();
+  ctx.strokeStyle = '#7a8c99';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 35);
+  ctx.lineTo(x, y + 35);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  for (let i = -1; i <= 1; i += 2) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * 14, y - 35);
+    ctx.lineTo(x + i * 14, y + 35);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y - 30);
+  ctx.lineTo(x + 18, y - 30);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y + 30);
+  ctx.lineTo(x + 18, y + 30);
+  ctx.stroke();
 }
 
 function drawTeacup() {
@@ -183,7 +234,7 @@ function drawGerald() {
   ctx.ellipse(-14, 4, 8, 16, -0.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#e8e3d5';
+  ctx.fillStyle = gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT ? '#d4c4b4' : gerald.umbrella === UMBRELLA_STATES.SNAGGED ? '#b8a894' : '#e8e3d5';
   ctx.beginPath();
   ctx.moveTo(-6, -22);
   ctx.quadraticCurveTo(-12, -46, -4, -52);
@@ -191,7 +242,18 @@ function drawGerald() {
   ctx.quadraticCurveTo(14, -48, 6, -24);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = '#8c8578';
   ctx.stroke();
+  if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) {
+    ctx.strokeStyle = '#7a6a5a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -44);
+    ctx.lineTo(0, -38);
+    ctx.lineTo(4, -42);
+    ctx.stroke();
+    ctx.strokeStyle = '#8c8578';
+  }
   ctx.fillStyle = '#e8e3d5';
   ctx.beginPath();
   ctx.ellipse(0, -56, 13, 10, 0, 0, Math.PI * 2);
@@ -221,6 +283,11 @@ function update(dt) {
     input.pointerX = normalizePointerX(pointerX);
   }
   const result = stepUmbrella(gerald, input, dt);
+  if (gerald.incidentLog.length > lastIncidentCount) {
+    lastIncidentCount = gerald.incidentLog.length;
+    document.getElementById('ledger-text').innerHTML = gerald.incidentLog.join('<br>');
+    document.getElementById('ledger').classList.remove('hidden');
+  }
   if (result.flood) {
     floodTimer = FLOOD_SECONDS;
   } else if (floodTimer > 0) {
@@ -235,6 +302,8 @@ function loop(timestamp) {
   update(dt);
   drawRain();
   drawFloodPuddle();
+  drawSoggyTrail();
+  drawRailing();
   drawTeacup();
   drawGerald();
   requestAnimationFrame(loop);

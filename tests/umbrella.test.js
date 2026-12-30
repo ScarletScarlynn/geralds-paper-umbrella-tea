@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DRIP_SECONDS,
   FLOOD_SECONDS,
+  RAILING_POSITION,
   TEACUP_POSITION,
   TEA_DIP_SECONDS,
   UMBRELLA_STATES,
@@ -106,7 +107,7 @@ test('drip spills tea after enough soggy seconds and resets', () => {
   assert.equal(g.incidents, 1);
   assert.equal(g.drip, 0);
   assert.equal(g.incidentLog.length, 1);
-  assert.ok(g.incidentLog[0].includes('Soggy-sorry'));
+  assert.ok(g.incidentLog[0].includes('Drip'));
 });
 
 test('stepUmbrella moves Gerald and reports a sip', () => {
@@ -157,4 +158,24 @@ test('umbrella away from teacup does not tea dip or flood', () => {
   updateTeaDip(g, 5);
   assert.equal(g.incidents, 0);
   assert.equal(g.teaDwell, 0);
+});
+
+test('updateDrip far from teacup logs a rain drip, not a tea slurp', () => {
+  const g = createGerald();
+  g.x = 0.2;
+  flipUmbrella(g);
+  updateDrip(g, DRIP_SECONDS);
+  assert.equal(g.incidents, 1);
+  assert.ok(g.incidentLog[0].includes('Drip'));
+  assert.ok(!g.incidentLog[0].includes('Soggy-sorry'));
+});
+
+test('inside-out umbrella near railing snags', () => {
+  const g = createGerald();
+  g.x = RAILING_POSITION;
+  flipUmbrella(g);
+  stepUmbrella(g, { left: false, right: false }, 0.016);
+  assert.equal(g.umbrella, UMBRELLA_STATES.SNAGGED);
+  assert.equal(g.incidents, 1);
+  assert.ok(g.incidentLog[0].includes('Snagged'));
 });

@@ -1,6 +1,8 @@
 export const UMBRELLA_STATES = { UP: 'up', INSIDE_OUT: 'inside_out', SNAGGED: 'snagged' };
 export const DRIP_SECONDS = 3;
 export const TEACUP_POSITION = 0.7;
+export const RAILING_POSITION = 0.35;
+export const RAILING_SNAG_RADIUS = 0.05;
 export const TEA_DIP_RADIUS = 0.08;
 export const TEA_DIP_SECONDS = 0.8;
 export const FLOOD_SECONDS = 3.0;
@@ -76,7 +78,7 @@ export function updateDrip(state, dt) {
   while (state.drip >= DRIP_SECONDS) {
     state.drip -= DRIP_SECONDS;
     state.incidents += 1;
-    state.incidentLog.push("Soggy-sorry: the umbrella takes a dramatic, but unauthorized, slurp of Gerald's tea.");
+    state.incidentLog.push("Drip: Gerald's umbrella sheds a tragic little indoor puddle.");
     sipped = true;
   }
   return sipped;
@@ -116,6 +118,9 @@ export function updateTeaDip(state, dt) {
 
 export function stepUmbrella(state, input, dt, bounds) {
   updateMovement(state, input, dt, bounds);
+  if (state.umbrella === UMBRELLA_STATES.INSIDE_OUT && Math.abs(state.x - RAILING_POSITION) < RAILING_SNAG_RADIUS) {
+    snagUmbrella(state);
+  }
   const sipped = updateDrip(state, dt);
   const tea = updateTeaDip(state, dt);
   return { sipped, ...tea };
