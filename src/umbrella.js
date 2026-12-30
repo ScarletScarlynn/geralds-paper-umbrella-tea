@@ -1,5 +1,6 @@
 export const UMBRELLA_STATES = { UP: 'up', INSIDE_OUT: 'inside_out', SNAGGED: 'snagged' };
 export const DRIP_SECONDS = 3;
+export const SILLIEST_MISHAP = 'tea-sipping catastrophe';
 export const MOVE_SPEED = 0.35;
 export const ACCEL = 8;
 export const POINTER_GAIN = 12;
