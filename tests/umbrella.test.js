@@ -105,3 +105,12 @@ test('stepUmbrella moves Gerald and reports a sip', () => {
   assert.equal(g.incidents, 1);
   assert.equal(result.sipped, true);
 });
+
+test('pointer input pulls Gerald to a target and settles', () => {
+  const g = createGerald();
+  for (let i = 0; i < 500; i++) {
+    updateMovement(g, { left: false, right: false, pointerX: 0.75 }, 0.05);
+  }
+  assert.ok(Math.abs(g.x - 0.75) < 0.03);
+  assert.ok(Math.abs(g.vx) < 0.01);
+});

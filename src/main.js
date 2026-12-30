@@ -1,22 +1,32 @@
+import { createGerald, stepUmbrella } from './umbrella.js';
+
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
 let width = 0, height = 0;
-const gerald = {
-  x: 0, y: 0, vx: 0, phase: 0,
-  width: 50, height: 60,
-};
+const gerald = createGerald();
+const GERALD_WIDTH = 50;
 const keys = { left: false, right: false };
 let pointerX = 0, pointerActive = false;
 let audioCtx = null;
 let time = 0;
+const MARGIN = 40;
+
+function getGeraldPixelX() {
+  return MARGIN + gerald.x * Math.max(1, width - MARGIN * 2);
+}
+function getGeraldY() {
+  return height * 0.75;
+}
+function normalizePointerX(px) {
+  const usable = Math.max(1, width - MARGIN * 2);
+  return Math.max(0, Math.min(1, (px - MARGIN) / usable));
+}
 
 function resize() {
   const rect = canvas.getBoundingClientRect();
   width = canvas.width = rect.width;
   height = canvas.height = rect.height;
-  gerald.x = width * 0.5;
-  gerald.y = height * 0.75;
 }
 window.addEventListener('resize', resize);
 resize();
@@ -25,7 +35,6 @@ function initAudio() {
   if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 }
-
 function playHonk() {
   initAudio();
   if (!audioCtx) return;
@@ -45,9 +54,9 @@ function playHonk() {
 }
 
 function isPointerOnGerald(x, y) {
-  const dx = x - gerald.x;
-  const dy = y - gerald.y;
-  return dx*dx + dy*dy < (gerald.width * 0.8) ** 2;
+  const dx = x - getGeraldPixelX();
+  const dy = y - getGeraldY();
+  return dx * dx + dy * dy < (GERALD_WIDTH * 0.8) ** 2;
 }
 
 window.addEventListener('keydown', (e) => {
@@ -78,22 +87,18 @@ canvas.addEventListener('pointermove', (e) => {
   const rect = canvas.getBoundingClientRect();
   pointerX = e.clientX - rect.left;
 });
-canvas.addEventListener('pointerup', (e) => {
-  pointerActive = false;
-});
-canvas.addEventListener('pointercancel', (e) => {
-  pointerActive = false;
-});
+canvas.addEventListener('pointerup', () => { pointerActive = false; });
+canvas.addEventListener('pointercancel', () => { pointerActive = false; });
 
 function drawRain() {
   ctx.fillStyle = '#1a2c36';
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = '#2f444d';
-  ctx.fillRect(0, height*0.55, width, height*0.45);
+  ctx.fillRect(0, height * 0.55, width, height * 0.45);
   ctx.fillStyle = '#3c525b';
   ctx.beginPath();
-  ctx.moveTo(0, height*0.9);
-  ctx.lineTo(width, height*0.9);
+  ctx.moveTo(0, height * 0.9);
+  ctx.lineTo(width, height * 0.9);
   ctx.lineTo(width, height);
   ctx.lineTo(0, height);
   ctx.closePath();
@@ -101,9 +106,9 @@ function drawRain() {
   ctx.fillStyle = '#486873';
   for (let i = 0; i < 5; i++) {
     const px = (i * 173) % width;
-    const py = height * 0.75 + (i * 37) % (height*0.2);
+    const py = height * 0.75 + (i * 37) % (height * 0.2);
     ctx.beginPath();
-    ctx.ellipse(px, py, 30+ i*5, 8, 0, 0, Math.PI*2);
+    ctx.ellipse(px, py, 30 + i * 5, 8, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.strokeStyle = 'rgba(180, 220, 240, 0.35)';
@@ -119,9 +124,9 @@ function drawRain() {
 }
 
 function drawGerald() {
-  const x = gerald.x;
-  const y = gerald.y;
-  const wobbleAngle = Math.sin(time * 6) * 0.08 + gerald.vx * 0.002;
+  const x = getGeraldPixelX();
+  const y = getGeraldY();
+  const wobbleAngle = Math.sin(time * 6) * 0.08 + gerald.vx * 0.6;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(wobbleAngle);
@@ -130,14 +135,14 @@ function drawGerald() {
   ctx.fillRect(3, 20, 5, 22);
   ctx.fillStyle = '#e8e3d5';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 22, 28, 0, 0, Math.PI*2);
+  ctx.ellipse(0, 0, 22, 28, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#8c8578';
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = '#cfc8bb';
   ctx.beginPath();
-  ctx.ellipse(-14, 4, 8, 16, -0.4, 0, Math.PI*2);
+  ctx.ellipse(-14, 4, 8, 16, -0.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#e8e3d5';
@@ -151,7 +156,7 @@ function drawGerald() {
   ctx.stroke();
   ctx.fillStyle = '#e8e3d5';
   ctx.beginPath();
-  ctx.ellipse(0, -56, 13, 10, 0, 0, Math.PI*2);
+  ctx.ellipse(0, -56, 13, 10, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#e07b39';
@@ -164,26 +169,20 @@ function drawGerald() {
   ctx.stroke();
   ctx.fillStyle = '#1a1c1e';
   ctx.beginPath();
-  ctx.arc(3, -58, 2.2, 0, Math.PI*2);
+  ctx.arc(3, -58, 2.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
 function update(dt) {
   time += dt;
-  const speed = 180;
-  let desiredVx = 0;
+  const input = { left: keys.left, right: keys.right };
   if (pointerActive) {
-    desiredVx = Math.sign(pointerX - gerald.x) * speed;
-  } else {
-    if (keys.left) desiredVx -= speed;
-    if (keys.right) desiredVx += speed;
+    input.left = false;
+    input.right = false;
+    input.pointerX = normalizePointerX(pointerX);
   }
-  gerald.vx += (desiredVx - gerald.vx) * Math.min(1, dt*8);
-  gerald.x += gerald.vx * dt;
-  const margin = 40;
-  if (gerald.x < margin) gerald.x = margin;
-  if (gerald.x > width - margin) gerald.x = width - margin;
+  stepUmbrella(gerald, input, dt);
 }
 
 let lastTime = performance.now();
