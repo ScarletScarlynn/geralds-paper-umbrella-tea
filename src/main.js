@@ -1,19 +1,18 @@
-import { createGerald, stepUmbrella, SILLIEST_MISHAP } from './umbrella.js';
+import { createGerald, stepUmbrella, TEACUP_POSITION, FLOOD_SECONDS, RAILING_POSITION, UMBRELLA_STATES, flipUmbrella, popUmbrellaOpen, recoverUmbrella } from './umbrella.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const ledgerEl = document.getElementById('ledger');
-const ledgerTextEl = document.getElementById('ledger-text');
 
 let width = 0, height = 0;
 const gerald = createGerald();
 const GERALD_WIDTH = 50;
 const keys = { left: false, right: false };
 let pointerX = 0, pointerActive = false;
+let floodTimer = 0;
+let lastIncidentCount = 0;
 let audioCtx = null;
 let time = 0;
 const MARGIN = 40;
-let ledgerShown = false;
 
 function getGeraldPixelX() {
   return MARGIN + gerald.x * Math.max(1, width - MARGIN * 2);
@@ -67,6 +66,11 @@ window.addEventListener('keydown', (e) => {
   if (k === 'a' || k === 'arrowleft') keys.left = true;
   if (k === 'd' || k === 'arrowright') keys.right = true;
   if (k === 'h') playHonk();
+  if (k === 'f') {
+    if (gerald.umbrella === UMBRELLA_STATES.UP) flipUmbrella(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT) popUmbrellaOpen(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) recoverUmbrella(gerald);
+  }
   if (k === ' ' || k === 'w' || k === 'arrowup') { e.preventDefault(); playHonk(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -83,7 +87,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const y = e.clientY - rect.top;
   pointerX = x;
   pointerActive = true;
-  if (isPointerOnGerald(x, y)) playHonk();
+  if (isPointerOnGerald(x, y)) {
+    playHonk();
+    if (gerald.umbrella === UMBRELLA_STATES.UP) flipUmbrella(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT) popUmbrellaOpen(gerald);
+    else if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) recoverUmbrella(gerald);
+  }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!pointerActive) return;
@@ -126,33 +135,87 @@ function drawRain() {
   ctx.stroke();
 }
 
-function drawDawn() {
-  ctx.fillStyle = '#dc8e5d';
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#e8b87a';
-  ctx.fillRect(0, height * 0.5, width, height * 0.5);
-  ctx.fillStyle = '#5d7c62';
-  ctx.fillRect(0, height * 0.75, width, height * 0.25);
-  ctx.fillStyle = '#8fb58d';
-  ctx.fillRect(0, height * 0.85, width, height * 0.15);
-  ctx.save();
-  ctx.shadowColor = '#ffd88a';
-  ctx.shadowBlur = 30;
-  ctx.fillStyle = '#ffd88a';
-  for (const lx of [0.2, 0.5, 0.8]) {
+function drawFloodPuddle() {
+  if (floodTimer <= 0) return;
+  const progress = 1 - floodTimer / FLOOD_SECONDS;
+  const alpha = 0.3 + 0.5 * progress;
+  const x = MARGIN + TEACUP_POSITION * Math.max(1, width - MARGIN * 2);
+  const y = getGeraldY() + 30;
+  const maxRadius = 70;
+  const radius = maxRadius * progress;
+  ctx.fillStyle = `rgba(140, 170, 190, ${alpha})`;
+  ctx.beginPath();
+  ctx.ellipse(x, y, radius, radius * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSoggyTrail() {
+  if (gerald.umbrella === UMBRELLA_STATES.UP) return;
+  const x = getGeraldPixelX();
+  const y = getGeraldY() + 22;
+  const direction = gerald.vx >= 0 ? -1 : 1;
+  for (let i = 1; i <= 4; i++) {
+    const offset = i * 8 * direction;
+    ctx.fillStyle = `rgba(140, 170, 190, ${0.4 - i * 0.08})`;
     ctx.beginPath();
-    ctx.arc(width * lx, height * 0.23, 22, 0, Math.PI * 2);
+    ctx.ellipse(x + offset, y + i * 4, 4, 2, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
+}
+
+function drawRailing() {
+  const x = MARGIN + RAILING_POSITION * Math.max(1, width - MARGIN * 2);
+  const y = getGeraldY();
+  ctx.strokeStyle = '#7a8c99';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 35);
+  ctx.lineTo(x, y + 35);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  for (let i = -1; i <= 1; i += 2) {
+    ctx.beginPath();
+    ctx.moveTo(x + i * 14, y - 35);
+    ctx.lineTo(x + i * 14, y + 35);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y - 30);
+  ctx.lineTo(x + 18, y - 30);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 18, y + 30);
+  ctx.lineTo(x + 18, y + 30);
+  ctx.stroke();
+}
+
+function drawTeacup() {
+  const x = MARGIN + TEACUP_POSITION * Math.max(1, width - MARGIN * 2);
+  const y = getGeraldY();
+  ctx.fillStyle = '#7a8c99';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 22, 18, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#c9d7e0';
+  ctx.beginPath();
+  ctx.ellipse(x, y, 16, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#8c9ba6';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#b78c4f';
+  ctx.beginPath();
+  ctx.ellipse(x, y - 6, 12, 6, 0, 0, Math.PI);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + 16, y - 2, 6, -0.5, 0.5, false);
+  ctx.stroke();
 }
 
 function drawGerald() {
   const x = getGeraldPixelX();
   const y = getGeraldY();
-  const baseWobble = Math.sin(time * 6) * 0.08 + gerald.vx * 0.6;
-  const nod = gerald.won ? Math.sin(time * 4) * 0.2 : 0;
-  const wobbleAngle = baseWobble + nod;
+  const wobbleAngle = Math.sin(time * 6) * 0.08 + gerald.vx * 0.6;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(wobbleAngle);
@@ -171,7 +234,7 @@ function drawGerald() {
   ctx.ellipse(-14, 4, 8, 16, -0.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#e8e3d5';
+  ctx.fillStyle = gerald.umbrella === UMBRELLA_STATES.INSIDE_OUT ? '#d4c4b4' : gerald.umbrella === UMBRELLA_STATES.SNAGGED ? '#b8a894' : '#e8e3d5';
   ctx.beginPath();
   ctx.moveTo(-6, -22);
   ctx.quadraticCurveTo(-12, -46, -4, -52);
@@ -179,7 +242,18 @@ function drawGerald() {
   ctx.quadraticCurveTo(14, -48, 6, -24);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = '#8c8578';
   ctx.stroke();
+  if (gerald.umbrella === UMBRELLA_STATES.SNAGGED) {
+    ctx.strokeStyle = '#7a6a5a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -44);
+    ctx.lineTo(0, -38);
+    ctx.lineTo(4, -42);
+    ctx.stroke();
+    ctx.strokeStyle = '#8c8578';
+  }
   ctx.fillStyle = '#e8e3d5';
   ctx.beginPath();
   ctx.ellipse(0, -56, 13, 10, 0, 0, Math.PI * 2);
@@ -200,12 +274,6 @@ function drawGerald() {
   ctx.restore();
 }
 
-function showLedger() {
-  ledgerTextEl.textContent = `Gerald has arrived, upright at last. The ${SILLIEST_MISHAP} occurred ${gerald.incidents} ${gerald.incidents === 1 ? 'time' : 'times'} in the course of this undignified attempt. A soggy crime ledger, read aloud with the deepest regret and the butler's most withering tone.`;
-  ledgerEl.classList.remove('hidden');
-  ledgerShown = true;
-}
-
 function update(dt) {
   time += dt;
   const input = { left: keys.left, right: keys.right };
@@ -215,8 +283,15 @@ function update(dt) {
     input.pointerX = normalizePointerX(pointerX);
   }
   const result = stepUmbrella(gerald, input, dt);
-  if (result.finished && !ledgerShown) {
-    showLedger();
+  if (gerald.incidentLog.length > lastIncidentCount) {
+    lastIncidentCount = gerald.incidentLog.length;
+    document.getElementById('ledger-text').innerHTML = gerald.incidentLog.join('<br>');
+    document.getElementById('ledger').classList.remove('hidden');
+  }
+  if (result.flood) {
+    floodTimer = FLOOD_SECONDS;
+  } else if (floodTimer > 0) {
+    floodTimer = Math.max(0, floodTimer - dt);
   }
 }
 
@@ -225,11 +300,11 @@ function loop(timestamp) {
   const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
   lastTime = timestamp;
   update(dt);
-  if (gerald.won) {
-    drawDawn();
-  } else {
-    drawRain();
-  }
+  drawRain();
+  drawFloodPuddle();
+  drawSoggyTrail();
+  drawRailing();
+  drawTeacup();
   drawGerald();
   requestAnimationFrame(loop);
 }

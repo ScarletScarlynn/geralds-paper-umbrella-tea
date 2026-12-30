@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DRIP_SECONDS,
-  FINISH_HOLD_SECONDS,
-  FINISH_X_THRESHOLD,
+  FLOOD_SECONDS,
+  RAILING_POSITION,
+  TEACUP_POSITION,
+  TEA_DIP_SECONDS,
   UMBRELLA_STATES,
   createGerald,
   flipUmbrella,
@@ -12,8 +14,8 @@ import {
   snagUmbrella,
   stepUmbrella,
   updateDrip,
-  updateFinishState,
   updateMovement,
+  updateTeaDip,
 } from '../src/umbrella.js';
 
 test('starts upright, centered, dry, with no incidents', () => {
@@ -23,8 +25,8 @@ test('starts upright, centered, dry, with no incidents', () => {
   assert.equal(g.umbrella, UMBRELLA_STATES.UP);
   assert.equal(g.drip, 0);
   assert.equal(g.incidents, 0);
-  assert.equal(g.finishTimer, 0);
-  assert.equal(g.won, false);
+  assert.deepEqual(g.incidentLog, []);
+  assert.equal(g.teaDwell, 0);
 });
 
 test('holding right moves Gerald right', () => {
@@ -69,6 +71,8 @@ test('snagUmbrella catches an inside-out umbrella and logs an incident', () => {
   snagUmbrella(g);
   assert.equal(g.umbrella, UMBRELLA_STATES.SNAGGED);
   assert.equal(g.incidents, 1);
+  assert.equal(g.incidentLog.length, 1);
+  assert.ok(g.incidentLog[0].includes('Snagged'));
 });
 
 test('snagUmbrella ignores an upright umbrella', () => {
@@ -76,6 +80,7 @@ test('snagUmbrella ignores an upright umbrella', () => {
   snagUmbrella(g);
   assert.equal(g.umbrella, UMBRELLA_STATES.UP);
   assert.equal(g.incidents, 0);
+  assert.deepEqual(g.incidentLog, []);
 });
 
 test('recoverUmbrella opens a snagged umbrella without erasing the ledger', () => {
@@ -85,6 +90,7 @@ test('recoverUmbrella opens a snagged umbrella without erasing the ledger', () =
   recoverUmbrella(g);
   assert.equal(g.umbrella, UMBRELLA_STATES.UP);
   assert.equal(g.incidents, 1);
+  assert.equal(g.incidentLog.length, 1);
 });
 
 test('drip stays dry while the umbrella is up', () => {
@@ -100,6 +106,8 @@ test('drip spills tea after enough soggy seconds and resets', () => {
   updateDrip(g, DRIP_SECONDS);
   assert.equal(g.incidents, 1);
   assert.equal(g.drip, 0);
+  assert.equal(g.incidentLog.length, 1);
+  assert.ok(g.incidentLog[0].includes('Drip'));
 });
 
 test('stepUmbrella moves Gerald and reports a sip', () => {
@@ -109,7 +117,6 @@ test('stepUmbrella moves Gerald and reports a sip', () => {
   assert.ok(g.x > 0.5);
   assert.equal(g.incidents, 1);
   assert.equal(result.sipped, true);
-  assert.equal(result.finished, false);
 });
 
 test('pointer input pulls Gerald to a target and settles', () => {
@@ -121,49 +128,54 @@ test('pointer input pulls Gerald to a target and settles', () => {
   assert.ok(Math.abs(g.vx) < 0.01);
 });
 
-test('finish timer charges only at the far end with umbrella up', () => {
+test('umbrella near teacup dips and logs soggy-sorry after enough dwell', () => {
   const g = createGerald();
-  g.x = FINISH_X_THRESHOLD;
-  updateFinishState(g, 1.0);
-  assert.ok(g.finishTimer > 0);
-  assert.equal(g.won, false);
-});
-
-test('finish timer resets when Gerald leaves the far end', () => {
-  const g = createGerald();
-  g.x = FINISH_X_THRESHOLD;
-  updateFinishState(g, 1.0);
-  assert.ok(g.finishTimer > 0);
-  g.x = FINISH_X_THRESHOLD - 0.1;
-  updateFinishState(g, 0.1);
-  assert.equal(g.finishTimer, 0);
-});
-
-test('finish timer resets when the umbrella flips inside out', () => {
-  const g = createGerald();
-  g.x = FINISH_X_THRESHOLD;
-  updateFinishState(g, 1.0);
-  assert.ok(g.finishTimer > 0);
+  g.x = TEACUP_POSITION;
   flipUmbrella(g);
-  updateFinishState(g, 0.1);
-  assert.equal(g.finishTimer, 0);
+  updateTeaDip(g, TEA_DIP_SECONDS);
+  assert.equal(g.incidents, 1);
+  assert.equal(g.incidentLog.length, 1);
+  assert.ok(g.incidentLog[0].includes('Soggy-sorry'));
+  assert.equal(g.teaDwell, 0);
 });
 
-test('finish condition sets won after holding upright long enough', () => {
+test('hovering too long floods path and logs flood incident', () => {
   const g = createGerald();
-  g.x = FINISH_X_THRESHOLD;
-  updateFinishState(g, FINISH_HOLD_SECONDS);
-  assert.equal(g.won, true);
+  g.x = TEACUP_POSITION;
+  flipUmbrella(g);
+  for (let t = 0; t < 3.0; t += 0.05) {
+    updateTeaDip(g, 0.05);
+  }
+  assert.ok(g.incidents >= 2);
+  assert.ok(g.incidentLog.some(line => line.includes('flood')));
+  assert.equal(g.teaDwell, 0);
 });
 
-test('once won, further movement does not change won or x', () => {
+test('umbrella away from teacup does not tea dip or flood', () => {
   const g = createGerald();
-  g.x = FINISH_X_THRESHOLD;
-  updateFinishState(g, FINISH_HOLD_SECONDS);
-  assert.equal(g.won, true);
-  const oldX = g.x;
-  stepUmbrella(g, { left: true, right: false }, 0.5);
-  assert.equal(g.won, true);
-  assert.equal(g.x, oldX);
-  assert.equal(g.finishTimer, FINISH_HOLD_SECONDS);
+  g.x = 0.2;
+  flipUmbrella(g);
+  updateTeaDip(g, 5);
+  assert.equal(g.incidents, 0);
+  assert.equal(g.teaDwell, 0);
+});
+
+test('updateDrip far from teacup logs a rain drip, not a tea slurp', () => {
+  const g = createGerald();
+  g.x = 0.2;
+  flipUmbrella(g);
+  updateDrip(g, DRIP_SECONDS);
+  assert.equal(g.incidents, 1);
+  assert.ok(g.incidentLog[0].includes('Drip'));
+  assert.ok(!g.incidentLog[0].includes('Soggy-sorry'));
+});
+
+test('inside-out umbrella near railing snags', () => {
+  const g = createGerald();
+  g.x = RAILING_POSITION;
+  flipUmbrella(g);
+  stepUmbrella(g, { left: false, right: false }, 0.016);
+  assert.equal(g.umbrella, UMBRELLA_STATES.SNAGGED);
+  assert.equal(g.incidents, 1);
+  assert.ok(g.incidentLog[0].includes('Snagged'));
 });
